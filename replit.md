@@ -15,9 +15,12 @@ The frontend is built with React 18 and TypeScript using Vite as the build tool.
 
 - **Single Page Application (SPA)**: Uses Wouter for client-side routing instead of React Router for smaller bundle size
 - **State Management**: TanStack Query (React Query) handles server state management with built-in caching and real-time updates
+- **Authentication System**: Complete role-based access control with protected routes and permission-based components
 - **Form Handling**: React Hook Form with Zod validation for type-safe form management
 - **Styling**: Tailwind CSS with custom CSS variables for theming and shadcn/ui component library
 - **Real-time Updates**: Polling-based approach with configurable intervals for dashboard metrics and OR status
+- **Error Handling**: Comprehensive error boundaries and user-friendly error states
+- **Component Structure**: Modular components organized by feature (auth, admin, dashboard, realtime, notifications)
 
 ### Backend Architecture
 The backend uses Express.js with TypeScript in an ESM module setup. The architecture emphasizes:

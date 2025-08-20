@@ -3,9 +3,11 @@ import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { ErrorBoundary } from "@/components/error/error-boundary";
 import { useAuth } from "@/hooks/useAuth";
 import Login from "@/pages/login";
 import Dashboard from "@/pages/dashboard";
+import AdminDashboard from "@/pages/admin-dashboard";
 import ScheduleCase from "@/pages/schedule-case";
 import ORStatus from "@/pages/or-status";
 import TeamManagement from "@/pages/team-management";
@@ -40,6 +42,23 @@ function Router() {
     return <PatientPortal />;
   }
 
+  // Show admin dashboard for admin users
+  if (user?.role === 'admin') {
+    return (
+      <Switch>
+        <Route path="/" component={AdminDashboard} />
+        <Route path="/admin" component={AdminDashboard} />
+        <Route path="/dashboard" component={Dashboard} />
+        <Route path="/schedule-case" component={ScheduleCase} />
+        <Route path="/or-status" component={ORStatus} />
+        <Route path="/team-management" component={TeamManagement} />
+        <Route path="/reports" component={Reports} />
+        <Route path="/audit-trail" component={AuditTrail} />
+        <Route component={NotFound} />
+      </Switch>
+    );
+  }
+
   // Show medical staff interface for other roles
   return (
     <Switch>
@@ -57,12 +76,14 @@ function Router() {
 
 function App() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <Toaster />
-        <Router />
-      </TooltipProvider>
-    </QueryClientProvider>
+    <ErrorBoundary>
+      <QueryClientProvider client={queryClient}>
+        <TooltipProvider>
+          <Toaster />
+          <Router />
+        </TooltipProvider>
+      </QueryClientProvider>
+    </ErrorBoundary>
   );
 }
 

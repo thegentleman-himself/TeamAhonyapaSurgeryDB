@@ -32,6 +32,7 @@ export interface IStorage {
   createUser(user: InsertUser): Promise<User>;
   updateUser(id: string, updates: Partial<InsertUser>): Promise<User | undefined>;
   getAllSurgeons(): Promise<User[]>;
+  getAllUsers(): Promise<User[]>;
   
   // Patient medical history
   createPatientMedicalHistory(history: InsertPatientMedicalHistory): Promise<PatientMedicalHistory>;
@@ -190,6 +191,10 @@ export class MemStorage implements IStorage {
 
   async getAllSurgeons(): Promise<User[]> {
     return Array.from(this.users.values()).filter(user => user.role === "surgeon");
+  }
+
+  async getAllUsers(): Promise<User[]> {
+    return Array.from(this.users.values());
   }
 
   // Patient medical history operations

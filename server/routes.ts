@@ -156,8 +156,45 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Surgical cases endpoints
-  app.get("/api/surgical-cases", async (req, res) => {
+  // ================================
+  // ADMIN ENDPOINTS
+  // ================================
+
+  // Get all users (admin only)
+  app.get("/api/users", requireAuth, requireRole('admin'), async (req: AuthenticatedRequest, res) => {
+    try {
+      const users = await storage.getAllUsers();
+      // Remove passwords from response
+      const safeUsers = users.map(user => ({ ...user, password: undefined }));
+      res.json(safeUsers);
+    } catch (error) {
+      console.error("Get users error:", error);
+      res.status(500).json({ error: "Failed to fetch users" });
+    }
+  });
+
+  // Update user (admin only)
+  app.put("/api/users/:id", requireAuth, requireRole('admin'), async (req: AuthenticatedRequest, res) => {
+    try {
+      const { id } = req.params;
+      const updates = req.body;
+      const user = await storage.updateUser(id, updates);
+      if (!user) {
+        return res.status(404).json({ error: "User not found" });
+      }
+      res.json({ ...user, password: undefined });
+    } catch (error) {
+      console.error("Update user error:", error);
+      res.status(500).json({ error: "Failed to update user" });
+    }
+  });
+
+  // ================================
+  // SURGICAL CASE ENDPOINTS
+  // ================================
+
+  // Surgical cases endpoints (protected)
+  app.get("/api/surgical-cases", requireAuth, requirePermission('read', 'cases'), async (req: AuthenticatedRequest, res) => {
     try {
       const { status, urgency, surgeon } = req.query;
       let cases;
