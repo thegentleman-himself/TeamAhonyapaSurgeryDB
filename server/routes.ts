@@ -1,12 +1,111 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { insertSurgicalCaseSchema, insertOperatingRoomSchema, insertUserSchema } from "@shared/schema";
+import { authService, requireAuth, requireRole, requirePermission, type AuthenticatedRequest } from "./auth";
 import { z } from "zod";
+import { insertSurgicalCaseSchema, insertOperatingRoomSchema, insertUserSchema } from "@shared/schema";
 
 export async function registerRoutes(app: Express): Promise<Server> {
-  // Dashboard metrics endpoint
-  app.get("/api/dashboard/metrics", async (req, res) => {
+  // ================================
+  // AUTHENTICATION ENDPOINTS
+  // ================================
+
+  // Login endpoint
+  app.post("/api/auth/login", async (req, res) => {
+    try {
+      const { username, password } = req.body;
+      
+      if (!username || !password) {
+        return res.status(400).json({ error: "Username and password are required" });
+      }
+
+      const result = await authService.login(username, password);
+      if (!result) {
+        return res.status(401).json({ error: "Invalid credentials" });
+      }
+
+      // Set secure HTTP-only cookie for session
+      res.cookie('sessionId', result.sessionId, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+        sameSite: 'strict'
+      });
+
+      res.json({ 
+        user: result.user,
+        message: "Login successful" 
+      });
+    } catch (error) {
+      console.error("Login error:", error);
+      res.status(500).json({ error: "Internal server error" });
+    }
+  });
+
+  // Logout endpoint
+  app.post("/api/auth/logout", requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const sessionId = req.cookies?.sessionId;
+      if (sessionId) {
+        await authService.logout(sessionId);
+      }
+      
+      res.clearCookie('sessionId');
+      res.json({ message: "Logout successful" });
+    } catch (error) {
+      console.error("Logout error:", error);
+      res.status(500).json({ error: "Internal server error" });
+    }
+  });
+
+  // Get current user endpoint
+  app.get("/api/auth/me", requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ user: req.user });
+    } catch (error) {
+      console.error("Get user error:", error);
+      res.status(500).json({ error: "Internal server error" });
+    }
+  });
+
+  // Register new user (admin only)
+  app.post("/api/auth/register", requireAuth, requireRole('admin'), async (req: AuthenticatedRequest, res) => {
+    try {
+      const registerSchema = z.object({
+        username: z.string().min(3),
+        password: z.string().min(6),
+        name: z.string().min(2),
+        email: z.string().email().optional(),
+        role: z.enum(['surgeon', 'admin', 'staff', 'nurse', 'patient']).default('staff'),
+        specialty: z.string().optional(),
+        phoneNumber: z.string().optional(),
+        licenseNumber: z.string().optional(),
+        dateOfBirth: z.string().optional(),
+        emergencyContact: z.string().optional()
+      });
+
+      const userData = registerSchema.parse(req.body);
+      const user = await authService.createUser({
+        ...userData,
+        dateOfBirth: userData.dateOfBirth ? new Date(userData.dateOfBirth) : null
+      });
+
+      res.status(201).json({ 
+        user: { ...user, password: undefined },
+        message: "User created successfully" 
+      });
+    } catch (error) {
+      console.error("Register error:", error);
+      res.status(500).json({ error: "Failed to create user" });
+    }
+  });
+
+  // ================================
+  // DASHBOARD ENDPOINTS
+  // ================================
+
+  // Dashboard metrics endpoint (protected)
+  app.get("/api/dashboard/metrics", requireAuth, requirePermission('read', 'dashboard'), async (req: AuthenticatedRequest, res) => {
     try {
       const metrics = await storage.getDashboardMetrics();
       res.json(metrics);
@@ -15,8 +114,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Operating rooms endpoints
-  app.get("/api/operating-rooms", async (req, res) => {
+  // ================================
+  // OPERATING ROOM ENDPOINTS
+  // ================================
+
+  // Operating rooms endpoints (protected)
+  app.get("/api/operating-rooms", requireAuth, requirePermission('read', 'or-status'), async (req: AuthenticatedRequest, res) => {
     try {
       const rooms = await storage.getOperatingRoomsWithCases();
       res.json(rooms);
@@ -25,7 +128,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/operating-rooms", async (req, res) => {
+  app.post("/api/operating-rooms", requireAuth, requireRole('admin', 'staff'), async (req: AuthenticatedRequest, res) => {
     try {
       const roomData = insertOperatingRoomSchema.parse(req.body);
       const room = await storage.createOperatingRoom(roomData);
@@ -39,7 +142,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.put("/api/operating-rooms/:id", async (req, res) => {
+  app.put("/api/operating-rooms/:id", requireAuth, requirePermission('update', 'or-status'), async (req: AuthenticatedRequest, res) => {
     try {
       const { id } = req.params;
       const updates = req.body;

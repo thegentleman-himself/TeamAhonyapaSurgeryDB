@@ -1,4 +1,6 @@
 import { 
+  type Session,
+  type InsertSession,
   type User, 
   type InsertUser,
   type OperatingRoom,
@@ -11,18 +13,29 @@ import {
   type InsertBlockchainLog,
   type AuditTrail,
   type InsertAuditTrail,
+  type PatientMedicalHistory,
+  type InsertPatientMedicalHistory,
   type SurgicalCaseWithDetails,
   type OperatingRoomWithCase
 } from "@shared/schema";
 import { randomUUID } from "crypto";
 
 export interface IStorage {
+  // Session operations
+  createSession(session: InsertSession): Promise<Session>;
+  getSession(id: string): Promise<Session | undefined>;
+  deleteSession(id: string): Promise<boolean>;
+
   // User operations
   getUser(id: string): Promise<User | undefined>;
   getUserByUsername(username: string): Promise<User | undefined>;
   createUser(user: InsertUser): Promise<User>;
   updateUser(id: string, updates: Partial<InsertUser>): Promise<User | undefined>;
   getAllSurgeons(): Promise<User[]>;
+  
+  // Patient medical history
+  createPatientMedicalHistory(history: InsertPatientMedicalHistory): Promise<PatientMedicalHistory>;
+  getPatientMedicalHistory(patientId: string): Promise<PatientMedicalHistory[]>;
 
   // Operating Room operations
   getOperatingRoom(id: string): Promise<OperatingRoom | undefined>;
@@ -64,38 +77,51 @@ export interface IStorage {
 }
 
 export class MemStorage implements IStorage {
+  private sessions: Map<string, Session>;
   private users: Map<string, User>;
   private operatingRooms: Map<string, OperatingRoom>;
   private surgicalCases: Map<string, SurgicalCase>;
   private surgicalTeams: Map<string, SurgicalTeam[]>;
   private blockchainLogs: Map<string, BlockchainLog>;
   private auditTrail: AuditTrail[];
+  private patientMedicalHistory: Map<string, PatientMedicalHistory[]>;
 
   constructor() {
+    this.sessions = new Map();
     this.users = new Map();
     this.operatingRooms = new Map();
     this.surgicalCases = new Map();
     this.surgicalTeams = new Map();
     this.blockchainLogs = new Map();
     this.auditTrail = [];
+    this.patientMedicalHistory = new Map();
 
     // Initialize with sample data
     this.initializeSampleData();
   }
 
-  private initializeSampleData() {
-    // Create sample users
+  private async initializeSampleData() {
+    // Create sample users - Note: In production, passwords should be hashed
     const users = [
-      { username: "dchen", password: "password", name: "Dr. Sarah Chen", role: "surgeon" as const, specialty: "Neurosurgery" },
-      { username: "dmartinez", password: "password", name: "Dr. Roberto Martinez", role: "surgeon" as const, specialty: "Cardiac Surgery" },
-      { username: "djohnson", password: "password", name: "Dr. Emily Johnson", role: "surgeon" as const, specialty: "Trauma Surgery" },
-      { username: "dwilliams", password: "password", name: "Dr. Michael Williams", role: "surgeon" as const, specialty: "General Surgery" },
-      { username: "admin", password: "admin", name: "Administrator", role: "admin" as const, specialty: null }
+      { username: "dchen", password: "$2b$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewdBFJaqnPJ7GjRS", name: "Dr. Sarah Chen", role: "surgeon" as const, specialty: "Neurosurgery", email: "sarah.chen@hospital.com", licenseNumber: "MD123456" },
+      { username: "dmartinez", password: "$2b$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewdBFJaqnPJ7GjRS", name: "Dr. Roberto Martinez", role: "surgeon" as const, specialty: "Cardiac Surgery", email: "roberto.martinez@hospital.com", licenseNumber: "MD789012" },
+      { username: "djohnson", password: "$2b$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewdBFJaqnPJ7GjRS", name: "Dr. Emily Johnson", role: "surgeon" as const, specialty: "Trauma Surgery", email: "emily.johnson@hospital.com", licenseNumber: "MD345678" },
+      { username: "dwilliams", password: "$2b$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewdBFJaqnPJ7GjRS", name: "Dr. Michael Williams", role: "surgeon" as const, specialty: "General Surgery", email: "michael.williams@hospital.com", licenseNumber: "MD901234" },
+      { username: "admin", password: "$2b$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewdBFJaqnPJ7GjRS", name: "Administrator", role: "admin" as const, specialty: null, email: "admin@hospital.com" },
+      { username: "patient1", password: "$2b$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewdBFJaqnPJ7GjRS", name: "John Doe", role: "patient" as const, email: "john.doe@email.com", dateOfBirth: new Date("1985-05-15"), emergencyContact: "Jane Doe - (555) 123-4567" }
     ];
 
     users.forEach(user => {
       const id = randomUUID();
-      this.users.set(id, { ...user, id, isAvailable: true, createdAt: new Date() });
+      this.users.set(id, { 
+        ...user, 
+        id, 
+        isAvailable: true, 
+        isActive: true,
+        phoneNumber: null,
+        lastLogin: null,
+        createdAt: new Date() 
+      });
     });
 
     // Create sample operating rooms
@@ -110,6 +136,24 @@ export class MemStorage implements IStorage {
       const id = randomUUID();
       this.operatingRooms.set(id, { ...room, id, currentCaseId: null, createdAt: new Date() });
     });
+  }
+
+  // Session operations
+  async createSession(insertSession: InsertSession): Promise<Session> {
+    const session: Session = {
+      ...insertSession,
+      createdAt: new Date()
+    };
+    this.sessions.set(session.id, session);
+    return session;
+  }
+
+  async getSession(id: string): Promise<Session | undefined> {
+    return this.sessions.get(id);
+  }
+
+  async deleteSession(id: string): Promise<boolean> {
+    return this.sessions.delete(id);
   }
 
   // User operations
@@ -146,6 +190,26 @@ export class MemStorage implements IStorage {
 
   async getAllSurgeons(): Promise<User[]> {
     return Array.from(this.users.values()).filter(user => user.role === "surgeon");
+  }
+
+  // Patient medical history operations
+  async createPatientMedicalHistory(insertHistory: InsertPatientMedicalHistory): Promise<PatientMedicalHistory> {
+    const id = randomUUID();
+    const history: PatientMedicalHistory = {
+      ...insertHistory,
+      id,
+      createdAt: new Date()
+    };
+    
+    const existingHistory = this.patientMedicalHistory.get(insertHistory.patientId) || [];
+    existingHistory.push(history);
+    this.patientMedicalHistory.set(insertHistory.patientId, existingHistory);
+    
+    return history;
+  }
+
+  async getPatientMedicalHistory(patientId: string): Promise<PatientMedicalHistory[]> {
+    return this.patientMedicalHistory.get(patientId) || [];
   }
 
   // Operating Room operations
@@ -239,7 +303,8 @@ export class MemStorage implements IStorage {
       actualEndTime: insertCase.actualEndTime || null,
       aiNotes: insertCase.aiNotes || null,
       aiOptimized: insertCase.aiOptimized ?? false,
-      patientAge: insertCase.patientAge ?? null
+      patientAge: insertCase.patientAge ?? null,
+      procedureDescription: insertCase.procedureDescription ?? null
     };
     this.surgicalCases.set(id, surgicalCase);
     return surgicalCase;

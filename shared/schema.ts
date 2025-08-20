@@ -7,10 +7,18 @@ import { z } from "zod";
 export const urgencyEnum = pgEnum("urgency", ["critical", "urgent", "high", "normal", "low"]);
 export const caseStatusEnum = pgEnum("case_status", ["scheduled", "in_progress", "completed", "cancelled", "delayed"]);
 export const orStatusEnum = pgEnum("or_status", ["available", "occupied", "maintenance", "preparing"]);
-export const userRoleEnum = pgEnum("user_role", ["surgeon", "admin", "staff", "nurse"]);
+export const userRoleEnum = pgEnum("user_role", ["surgeon", "admin", "staff", "nurse", "patient"]);
 export const procedureTypeEnum = pgEnum("procedure_type", [
   "cardiac", "neurosurgery", "orthopedic", "general", "emergency", "trauma", "plastic", "urology", "gynecology"
 ]);
+
+// Session storage table for authentication
+export const sessions = pgTable("sessions", {
+  id: varchar("id").primaryKey(),
+  userId: varchar("user_id").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  createdAt: timestamp("created_at").notNull().default(sql`now()`),
+});
 
 // Users table
 export const users = pgTable("users", {
@@ -18,9 +26,27 @@ export const users = pgTable("users", {
   username: text("username").notNull().unique(),
   password: text("password").notNull(),
   name: text("name").notNull(),
+  email: text("email").unique(),
   role: userRoleEnum("role").notNull().default("staff"),
   specialty: text("specialty"),
   isAvailable: boolean("is_available").notNull().default(true),
+  phoneNumber: text("phone_number"),
+  licenseNumber: text("license_number"), // for surgeons
+  dateOfBirth: timestamp("date_of_birth"), // for patients
+  emergencyContact: text("emergency_contact"), // for patients
+  lastLogin: timestamp("last_login"),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").notNull().default(sql`now()`),
+});
+
+// Patient medical history
+export const patientMedicalHistory = pgTable("patient_medical_history", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  patientId: varchar("patient_id").notNull(),
+  condition: text("condition").notNull(),
+  diagnosedDate: timestamp("diagnosed_date"),
+  status: text("status").notNull().default("active"), // active, resolved, chronic
+  notes: text("notes"),
   createdAt: timestamp("created_at").notNull().default(sql`now()`),
 });
 
@@ -125,7 +151,21 @@ export const insertAuditTrailSchema = createInsertSchema(auditTrail).omit({
   timestamp: true,
 });
 
+// Additional schemas for new tables
+export const insertSessionSchema = createInsertSchema(sessions).omit({
+  createdAt: true,
+});
+
+export const insertPatientMedicalHistorySchema = createInsertSchema(patientMedicalHistory).omit({
+  id: true,
+  createdAt: true,
+});
+
 // Types
+export type Session = typeof sessions.$inferSelect;
+export type InsertSession = z.infer<typeof insertSessionSchema>;
+export type PatientMedicalHistory = typeof patientMedicalHistory.$inferSelect;
+export type InsertPatientMedicalHistory = z.infer<typeof insertPatientMedicalHistorySchema>;
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof users.$inferSelect;
 
